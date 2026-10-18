@@ -445,7 +445,7 @@ if run_button:
     c1.metric("Location", location_name)
     c2.metric("Humidity", f"{humidity}%")
     c3.metric("Temperature", f"{temperature}°C")
-    c4.metric("Leaf maturity", maturity_choice)
+    c4.metric("Leaf maturity", readable(maturity).capitalize())
 
     st.divider()
 

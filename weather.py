@@ -1,6 +1,8 @@
 import os
 import requests
+from dotenv import load_dotenv
 
+# The API key is kept in .env (git-ignored), never in the source code.
 load_dotenv()
 API_KEY = os.getenv("OPENWEATHER_API_KEY")
 if not API_KEY:

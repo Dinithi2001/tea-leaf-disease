@@ -12,6 +12,11 @@ model = keras.models.load_model(
 with open("model/tea_model.classes.json") as f:
     class_list = json.load(f)
 
+if len(class_list) != model.output_shape[-1]:
+    raise ValueError(f"model/tea_model.h5 outputs {model.output_shape[-1]} classes, but "
+                     f"model/tea_model.classes.json lists {len(class_list)}: {class_list}. "
+                     f"List the classes in the order the model was trained with.")
+
 full_names = {
     "bb": "BlisterBlight", "blisterblight": "BlisterBlight",
     "rr": "RedRust", "redrust": "RedRust",
@@ -26,7 +31,7 @@ def class_name(code):
     return full_names.get(key, code)
 
 def predict_disease(image_path):
-    img = load_img(image_path, target_size=(224, 224))
+    img = load_img(image_path, target_size=model.input_shape[1:3])
     img_array = img_to_array(img)
     img_array = np.expand_dims(img_array, axis=0)
 
