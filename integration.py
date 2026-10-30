@@ -246,6 +246,47 @@ def score_diseases(cnn_results, ontology_support, symptom_matches=None, maturity
 
     return dict(sorted(scores.items(), key=lambda x: -x[1]["final_score"]))
 
+# Minimum evidence for each diagnosis level, checked in order; anything that meets
+# neither is "uncertain". CNN confidence must be strictly above its minimum, the others
+# at least their minimum. Environmental and maturity support count as 1.0 when their
+# SWRL rule fired and 0.0 otherwise.
+DECISION_LEVELS = [
+    ("confirmed", {"cnn_confidence": 0.85, "symptom_score": 0.85,
+                   "environmental_support": 0.5, "maturity_support": 0.5}),
+    ("possible", {"cnn_confidence": 0.70, "symptom_score": 0.50,
+                  "environmental_support": 0.0, "maturity_support": 0.5}),
+]
+
+def unmet_requirements(info, minimums):
+    """Readable descriptions of the minimums that a disease's evidence does not meet."""
+    unmet = []
+    for key, minimum in minimums.items():
+        value = float(info[key])
+        if key == "cnn_confidence":
+            if value <= minimum:
+                unmet.append(f"CNN confidence {value:.1%} (needs above {minimum:.0%})")
+        elif value < minimum:
+            if key == "symptom_score":
+                unmet.append(f"symptom match {value:.0%} (needs at least {minimum:.0%})")
+            elif key == "environmental_support":
+                unmet.append("current weather does not support it")
+            else:
+                unmet.append("leaf maturity does not match")
+    return unmet
+
+def classify_diagnosis(info):
+    """
+    ("confirmed" | "possible" | "uncertain", unmet requirements of the next level up),
+    e.g. ("possible", ["current weather does not support it"]).
+    """
+    unmet_above = []
+    for level, minimums in DECISION_LEVELS:
+        unmet = unmet_requirements(info, minimums)
+        if not unmet:
+            return level, unmet_above
+        unmet_above = unmet
+    return "uncertain", unmet_above
+
 # ---------- Run everything and print final result ----------
 if __name__ == "__main__":
     image_path = "test_leaf.jpg"
@@ -315,42 +356,23 @@ if __name__ == "__main__":
     print(explanation)
     print()
 
-    if top_info["cnn_confidence"] > 0.85:
-        # High CNN confidence stands on its own. Environmental mismatch does not
-        # invalidate a strong visual diagnosis, since symptoms can lag infection
-        # (incubationPeriod) — current weather may simply differ from infection-time weather.
+    level, unmet = classify_diagnosis(top_info)
+
+    if level == "confirmed":
         print(f"=== Diagnosis Confirmed: {top_disease} ===")
+        print("Recommended treatment:")
+        for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
+            print(f"  - {step}")
+
+    elif level == "possible":
+        print(f"NOTE: Possible {top_disease} ({top_info['cnn_confidence']:.1%} CNN confidence, "
+              f"{top_info['symptom_score']:.0%} symptom match). Not confirmed because: "
+              f"{'; '.join(unmet)}.")
         if not top_info["environmental_support"]:
-            print("Note: current weather does not match this disease's typical favorable "
-                  "conditions, but this does not affect confidence in the diagnosis — "
-                  f"{symptom_lag_note(top_disease)}")
-        print("Recommended treatment:")
-        for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-            print(f"  - {step}")
-
-    elif top_info["environmental_support"] and top_info["cnn_confidence"] > 0.5:
-        # Moderate CNN confidence, but corroborated by current environmental conditions.
-        print(f"=== Diagnosis Confirmed: {top_disease} ===")
-        print("Recommended treatment:")
-        for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-            print(f"  - {step}")
-
-    elif top_info["cnn_confidence"] > 0.5:
-        # Moderate confidence, no environmental corroboration — this is where
-        # environment/symptom evidence should genuinely matter, since the CNN
-        # itself isn't confident enough to stand alone.
-        if top_info["symptom_score"] > 0:
-            print(f"NOTE: Possible {top_disease} ({top_info['cnn_confidence']:.1%} confidence), "
-                  f"partially supported by reported symptoms ({top_info['symptom_score']:.0%} match), "
-                  f"but current weather does not support it and CNN confidence is only moderate. "
-                  f"Consider professional confirmation.")
-        else:
-            print(f"NOTE: Possible {top_disease} ({top_info['cnn_confidence']:.1%} confidence), but "
-                  f"neither environmental conditions nor reported symptoms support this diagnosis. "
-                  f"Recommend professional inspection before treatment.")
-        print("Treatment guidance withheld pending symptom or expert confirmation.")
+            print(f"Note: {symptom_lag_note(top_disease)}")
+        print("Treatment guidance withheld pending expert confirmation.")
 
     else:
-        print(f"Diagnosis uncertain (top candidate: {top_disease}, confidence "
-              f"{top_info['cnn_confidence']:.1%}). Treatment guidance withheld — "
+        print(f"Diagnosis uncertain (top candidate: {top_disease}). Not enough evidence even for "
+              f"a possible diagnosis: {'; '.join(unmet)}. Treatment guidance withheld — "
               f"recommend professional inspection.")

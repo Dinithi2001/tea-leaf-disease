@@ -6,7 +6,8 @@ import base64
 
 from integration import (
     predict_disease, check_environmental_support, check_maturity_support,
-    score_diseases, explain_disease_rule, readable, symptom_lag_note, TREATMENTS, MATURITY_STAGES
+    score_diseases, classify_diagnosis, explain_disease_rule, readable, symptom_lag_note,
+    TREATMENTS, MATURITY_STAGES
 )
 from locations import TEA_PLANTATIONS
 from weather import get_weather
@@ -492,48 +493,30 @@ if run_button:
 
     st.subheader("📝 Result")
 
-    if top_info["cnn_confidence"] > 0.85:
+    level, unmet = classify_diagnosis(top_info)
+
+    if level == "confirmed":
         st.success(f"**Diagnosis confirmed: {top_disease}**", icon="✅")
+        with st.container(border=True):
+            st.markdown("**Recommended treatment**")
+            for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
+                st.write(f"- {step}")
+
+    elif level == "possible":
+        st.warning(
+            f"**Possible {top_disease}** ({top_info['cnn_confidence']:.1%} CNN confidence, "
+            f"{top_info['symptom_score']:.0%} symptom match) — not confirmed because: "
+            f"{'; '.join(unmet)}.",
+            icon="⚠️",
+        )
         if not top_info["environmental_support"]:
-            st.info(
-                "Current weather doesn't match this disease's typical favorable conditions, "
-                f"but that doesn't lower confidence here — {symptom_lag_note(top_disease)}",
-                icon="💡",
-            )
-        with st.container(border=True):
-            st.markdown("**Recommended treatment**")
-            for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-                st.write(f"- {step}")
-
-    elif top_info["environmental_support"] and top_info["cnn_confidence"] > 0.5:
-        st.success(f"**Diagnosis confirmed: {top_disease}**", icon="✅")
-        with st.container(border=True):
-            st.markdown("**Recommended treatment**")
-            for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-                st.write(f"- {step}")
-
-    elif top_info["cnn_confidence"] > 0.5:
-        if top_info["symptom_score"] > 0:
-            st.warning(
-                f"**Possible {top_disease}** ({top_info['cnn_confidence']:.1%} confidence) — "
-                f"partially supported by reported symptoms ({top_info['symptom_score']:.0%} match), "
-                f"but current weather doesn't support it and CNN confidence is only moderate. "
-                f"Consider professional confirmation.",
-                icon="⚠️",
-            )
-        else:
-            st.warning(
-                f"**Possible {top_disease}** ({top_info['cnn_confidence']:.1%} confidence) — "
-                f"neither environmental conditions nor reported symptoms support this diagnosis. "
-                f"Recommend professional inspection before treatment.",
-                icon="⚠️",
-            )
-        st.caption("Treatment guidance withheld pending symptom or expert confirmation.")
+            st.info(f"Weather is only one line of evidence — {symptom_lag_note(top_disease)}", icon="💡")
+        st.caption("Treatment guidance withheld pending expert confirmation.")
 
     else:
         st.warning(
-            f"**Diagnosis uncertain** (top candidate: {top_disease}, confidence "
-            f"{top_info['cnn_confidence']:.1%}). Treatment guidance withheld — "
+            f"**Diagnosis uncertain** (top candidate: {top_disease}). Not enough evidence even "
+            f"for a possible diagnosis: {'; '.join(unmet)}. Treatment guidance withheld — "
             f"recommend professional inspection.",
             icon="❓",
         )
