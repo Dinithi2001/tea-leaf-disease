@@ -59,6 +59,12 @@ def predict_disease(image_path):
         results[name] = float(prob)
     return results
 
+def is_healthy_prediction(cnn_results):
+    """True when Healthy is the CNN's most probable class (strictly above every disease)."""
+    healthy = cnn_results.get("Healthy")
+    return healthy is not None and all(
+        healthy > prob for disease, prob in cnn_results.items() if disease != "Healthy")
+
 # ---------- Ontology ----------
 def weather_readings(humidity, temperature, sunshine_hours):
     """Weather values keyed by the leaf data properties they are stored under in the ontology."""
@@ -318,6 +324,16 @@ if __name__ == "__main__":
     print(f"Selected maturity: {maturity}\n")
 
     cnn_results = predict_disease(image_path)
+
+    # A leaf the CNN judges healthy skips the ontology checks and gets no disease or treatment.
+    if is_healthy_prediction(cnn_results):
+        print("=== CNN Prediction ===")
+        for disease, prob in sorted(cnn_results.items(), key=lambda x: -x[1]):
+            print(f"{disease}: {prob:.2%}")
+        print()
+        print(f"No disease detected (Healthy, {cnn_results['Healthy']:.1%} confidence)")
+        raise SystemExit(0)
+
     ontology_support = check_environmental_support(humidity, temperature, sunshine_hours)
     maturity_support = check_maturity_support(maturity)
     ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support)

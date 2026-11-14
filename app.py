@@ -7,6 +7,7 @@ import base64
 from integration import (
     predict_disease, check_environmental_support, check_maturity_support,
     score_diseases, classify_diagnosis, explain_disease_rule, readable, symptom_lag_note,
+    is_healthy_prediction,
     TREATMENTS, MATURITY_STAGES
 )
 from locations import TEA_PLANTATIONS
@@ -41,11 +42,13 @@ LIGHT = {
     "bg": "#F7F5EF", "card": "#FFFFFF", "text": "#1F2A1E", "subtext": "#46523F",
     "accent": "#3E7C4A", "accent_soft": "#E4F0E2", "border": "#DCE6D8",
     "sidebar": "#EFF3EA", "overlay": "rgba(255,255,255,0.72)",
+    "panel": "#FFFFFF",
 }
 DARK = {
     "bg": "#121712", "card": "#1E251C", "text": "#F1F7EE", "subtext": "#C3D2BE",
     "accent": "#7BDB88", "accent_soft": "#26332A", "border": "#33422F",
     "sidebar": "#161C15", "overlay": "rgba(10,14,10,0.72)",
+    "panel": "#192018",
 }
 T = DARK if st.session_state.dark_mode else LIGHT
 
@@ -69,6 +72,19 @@ html, body, [class*="css"] {{
     background-attachment: fixed;
     background-repeat: no-repeat;
     color: {T["text"]};
+}}
+header[data-testid="stHeader"] {{ background: transparent; }}
+
+/* Centred panel behind the main content. */
+div[data-testid="stMainBlockContainer"] {{
+    background-color: {T["panel"]};
+    border: 1px solid {T["border"]};
+    border-radius: 18px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.18);
+    max-width: min(736px, calc(100% - 2.5rem)) !important;
+    margin: 2.5rem auto 2rem auto !important;
+    padding-top: 2rem !important;
+    padding-bottom: 2rem !important;
 }}
 
 section[data-testid="stSidebar"] {{
@@ -97,8 +113,21 @@ div[data-testid="stMetric"] {{
     padding: 14px 10px;
     box-shadow: 0 2px 10px rgba(0,0,0,0.10);
 }}
-div[data-testid="stMetricValue"] {{ color: {T["text"]} !important; }}
+div[data-testid="stMetricValue"] {{
+    color: {T["text"]} !important;
+    font-size: clamp(1.05rem, 0.6rem + 1.2vw, 1.5rem) !important;
+    line-height: 1.25 !important;
+}}
 div[data-testid="stMetricLabel"] {{ color: {T["subtext"]} !important; }}
+/* Streamlit cuts long metric values off with an ellipsis; wrap them instead. */
+div[data-testid="stMetric"], div[data-testid="stMetric"] * {{ min-width: 0; }}
+div[data-testid="stMetricValue"], div[data-testid="stMetricValue"] *,
+div[data-testid="stMetricLabel"], div[data-testid="stMetricLabel"] * {{
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    overflow-wrap: break-word;
+}}
 
 div[data-testid="stExpander"] {{
     background-color: {T["card"]};
@@ -426,27 +455,28 @@ if run_button:
 
     progress.progress(50, text="Running CNN image analysis...")
     cnn_results = predict_disease(image_path)
+    healthy = is_healthy_prediction(cnn_results)
 
-    progress.progress(75, text="Checking environmental conditions against domain knowledge...")
-    ontology_support = check_environmental_support(humidity, temperature, sunshine_hours)
-    maturity_support = check_maturity_support(maturity)
-    symptom_matches = score_symptoms(user_symptoms)
-    ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support)
+    # A leaf the CNN judges healthy skips the ontology checks entirely.
+    if not healthy:
+        progress.progress(75, text="Checking environmental conditions against domain knowledge...")
+        ontology_support = check_environmental_support(humidity, temperature, sunshine_hours)
+        maturity_support = check_maturity_support(maturity)
+        symptom_matches = score_symptoms(user_symptoms)
+        ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support)
 
     progress.progress(100, text="Done!")
     progress.empty()
     os.unlink(image_path)
 
-    top_disease = next(iter(ranked))
-    top_info = ranked[top_disease]
-    top_disease_class = top_disease + "_Disease"
-
     st.subheader("📊 Diagnosis snapshot")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Location", location_name)
-    c2.metric("Humidity", f"{humidity}%")
-    c3.metric("Temperature", f"{temperature}°C")
-    c4.metric("Leaf maturity", readable(maturity).capitalize())
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Location", location_name, height="stretch")
+    c2.metric("Humidity", f"{humidity}%", height="stretch")
+    c3.metric("Temperature", f"{temperature}°C", height="stretch")
+    c4.metric("Sunshine (est.)", f"{sunshine_hours} h", height="stretch",
+              help="Estimated from current cloud cover: under 30% cloud = 8 h, otherwise 2 h.")
+    c5.metric("Leaf maturity", readable(maturity).capitalize(), height="stretch")
 
     st.divider()
 
@@ -464,6 +494,17 @@ if run_button:
                 </div>
             </div>
             """, unsafe_allow_html=True)
+
+    if healthy:
+        st.divider()
+        st.subheader("📝 Result")
+        st.success(f"**No disease detected** (Healthy, {cnn_results['Healthy']:.1%} confidence)",
+                   icon="🍃")
+        st.stop()
+
+    top_disease = next(iter(ranked))
+    top_info = ranked[top_disease]
+    top_disease_class = top_disease + "_Disease"
 
     st.subheader("🏆 Final ranked diagnosis")
     with st.container(border=True):
