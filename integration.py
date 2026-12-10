@@ -1,10 +1,13 @@
+import calendar
 import json
+from datetime import datetime, timedelta, timezone
 import numpy as np
 import keras
 import keras.src.ops.numpy as npops
 from keras.utils import load_img, img_to_array
 from locations import select_plantation
-from weather import get_weather
+from datetime import date
+from weather import get_weather, weather_period, AVERAGE_DAYS
 from symptoms import score_symptoms, ALL_SYMPTOMS, DISEASE_SYMPTOMS
 from ontology_queries import (
     instance_of, temp_leaf, get_rule_conditions, infer_supported_diseases,
@@ -35,6 +38,7 @@ full_names = {
     "rr": "RedRust", "redrust": "RedRust",
     "gb": "GreyBlight", "greyblight": "GreyBlight", "grayblight": "GreyBlight",
     "cl": "Cercosporella", "cs": "Cercosporella", "cercosporella": "Cercosporella",
+    "cerscosporella": "Cercosporella",  # spelling used by the retrained model's class list
     "cercosporellaleafdisease": "Cercosporella",
     "healthy": "Healthy", "h": "Healthy",
 }
@@ -65,17 +69,57 @@ def is_healthy_prediction(cnn_results):
     return healthy is not None and all(
         healthy > prob for disease, prob in cnn_results.items() if disease != "Healthy")
 
-# ---------- Ontology ----------
-def weather_readings(humidity, temperature, sunshine_hours):
-    """Weather values keyed by the leaf data properties they are stored under in the ontology."""
-    return {"humidityValue": humidity, "temperatureValue": temperature, "sunshineHours": sunshine_hours}
+def is_healthy_result(cnn_results, reported_symptoms):
+    """
+    True when the leaf is reported as healthy: the CNN's most probable class is Healthy
+    AND the grower reported no symptoms. A reported symptom means someone has seen signs
+    of disease on the leaf, so the CNN's Healthy prediction is set aside and the diseases
+    are ranked with the full fusion (CNN + environment + symptom + maturity) instead.
+    """
+    return is_healthy_prediction(cnn_results) and not reported_symptoms
 
-def get_conditions(humidity, temperature, sunshine_hours):
+# ---------- Ontology ----------
+# Sri Lanka has no daylight saving, so Asia/Colombo is always UTC+05:30. A fixed offset
+# avoids needing the tzdata package for zoneinfo on Windows.
+COLOMBO_TZ = timezone(timedelta(hours=5, minutes=30), "Asia/Colombo")
+
+def current_month():
+    """Today's month (1-12) in Asia/Colombo time."""
+    return datetime.now(COLOMBO_TZ).month
+
+def month_name(month):
+    """12 -> "December" """
+    return calendar.month_name[int(month)]
+
+def month_ranges(months):
+    """[5, 6, 7, 9, 10, 11, 12] -> "May–July, September–December" """
+    months = sorted(set(int(m) for m in months))
+    runs = []
+    for m in months:
+        if runs and m == runs[-1][1] + 1:
+            runs[-1][1] = m
+        else:
+            runs.append([m, m])
+    return ", ".join(month_name(a) if a == b else f"{month_name(a)}–{month_name(b)}"
+                     for a, b in runs)
+
+def weather_readings(humidity, temperature, sunshine_hours, month=None):
+    """
+    Weather values keyed by the leaf data properties they are stored under in the ontology,
+    plus the month (1-12) for seasonal conditions such as MonsoonSeason. month defaults
+    to the current month in Asia/Colombo; pass one in to test a specific month.
+    """
+    return {"humidityValue": humidity, "temperatureValue": temperature,
+            "sunshineHours": sunshine_hours,
+            "month": current_month() if month is None else int(month)}
+
+def get_conditions(humidity, temperature, sunshine_hours, month=None):
     """
     Environmental condition individuals that hold for these readings. The thresholds
-    (e.g. HighHumidity: minHumidity 80) are stored in the ontology and read by SPARQL.
+    (e.g. HighHumidity: minHumidity 80, MonsoonSeason: monsoonMonth 5, 6, ...) are stored
+    in the ontology and read by SPARQL.
     """
-    conditions, _ = evaluate_weather(weather_readings(humidity, temperature, sunshine_hours))
+    conditions, _ = evaluate_weather(weather_readings(humidity, temperature, sunshine_hours, month))
     return conditions
 
 # Body conditions of the environmental and maturity SWRL rules, and the numeric thresholds
@@ -107,7 +151,7 @@ def symptom_lag_note(disease):
             "point weather conditions may have changed considerably.")
 
 def explain_disease_rule(disease_key, humidity, temperature, sunshine_hours,
-                          maturity, reported_symptoms=None):
+                          maturity, reported_symptoms=None, month=None):
     """
     Produces a specific, human-readable explanation of why a disease's
     environmental rule did or did not fire, naming the exact condition(s)
@@ -124,7 +168,7 @@ def explain_disease_rule(disease_key, humidity, temperature, sunshine_hours,
     reasons_met = []
     reasons_failed = []
 
-    readings = weather_readings(humidity, temperature, sunshine_hours)
+    readings = weather_readings(humidity, temperature, sunshine_hours, month)
     _, met_thresholds = evaluate_weather(readings)
 
     # Check each threshold of each required condition against the actual reading
@@ -136,6 +180,19 @@ def explain_disease_rule(disease_key, humidity, temperature, sunshine_hours,
             continue
         for th in thresholds:
             value = readings.get(th["reading"])
+            if th["op"] == "in":
+                # Membership check (e.g. MonsoonSeason): one line for all its values.
+                season = month_ranges(th["values"])
+                if value is None:
+                    reasons_failed.append(f"{readable(cond)} needs the {th['label']}, but it "
+                                          f"is not available")
+                elif th["threshold"] in met_thresholds:
+                    reasons_met.append(f"{th['label']} is {month_name(value)}, which is in the "
+                                       f"{readable(cond)} ({season})")
+                else:
+                    reasons_failed.append(f"{th['label']} is {month_name(value)}, but "
+                                          f"{readable(disease_name)}'s favourable season is {season}")
+                continue
             requirement = f"{th['label']} {th['op']} {th['bound']:g}{th['unit']}"
             if value is None:
                 reasons_failed.append(f"{readable(cond)} needs {requirement}, but {th['label']} "
@@ -178,14 +235,15 @@ def explain_disease_rule(disease_key, humidity, temperature, sunshine_hours,
         lines.append(f"Known symptoms NOT reported: {', '.join(missing_symptoms)}")
 
     if not reasons_failed:
-        lines.append(f"CONCLUSION: Current conditions are consistent with active {disease_name} risk.")
+        lines.append(f"CONCLUSION: The {AVERAGE_DAYS} days of weather before the photo date are consistent with "
+                     f"active {disease_name} risk.")
     else:
-        lines.append(f"CONCLUSION: Current conditions do not match {disease_name}'s typical "
+        lines.append(f"CONCLUSION: The {AVERAGE_DAYS} days of weather before the photo date do not match {disease_name}'s typical "
                       f"favorable conditions ({reasons_failed[0]}). Note: this does not rule out "
                       f"{disease_name} as the correct diagnosis — {symptom_lag_note(disease_name)}")
 
     return "\n".join(lines)
-def check_environmental_support(humidity, temperature, sunshine_hours):
+def check_environmental_support(humidity, temperature, sunshine_hours, month=None):
     """
     Checks whether CURRENT environmental conditions are consistent with active
     disease-favorable conditions at this location right now.
@@ -198,9 +256,27 @@ def check_environmental_support(humidity, temperature, sunshine_hours):
     interpreted as a "current disease risk / ongoing favorable conditions"
     check, not a historical infection-cause validator.
     """
-    conditions = get_conditions(humidity, temperature, sunshine_hours)
+    conditions = get_conditions(humidity, temperature, sunshine_hours, month)
     with temp_leaf(hasCondition=conditions) as leaf:
         return infer_supported_diseases(leaf, ENVIRONMENT)
+
+def check_environmental_match(humidity, temperature, sunshine_hours, month=None):
+    """
+    Share of each disease's environmental SWRL rule conditions that currently hold,
+    e.g. {"BlisterBlight_Disease": 0.667, ...} when 2 of its 3 conditions are met.
+    Used for partial credit in score_diseases(); a disease whose rule fully fires
+    (check_environmental_support) always has 1.0. Conditions that cannot be measured
+    from weather data (e.g. PlantStress) count as not met.
+    """
+    holding = {cls.name for condition in get_conditions(humidity, temperature, sunshine_hours, month)
+               for cls in condition.is_a}
+    return {disease: sum(cond in holding for cond in rule) / len(rule)
+            for disease, rule in DISEASE_RULES.items() if rule}
+
+def environmental_match_count(disease_key, environmental_matches):
+    """(conditions met, total conditions) of a disease's environmental rule, e.g. (2, 3)."""
+    total = len(DISEASE_RULES.get(disease_key, []))
+    return round(environmental_matches.get(disease_key, 0.0) * total), total
 
 def check_maturity_support(maturity):
     """
@@ -213,10 +289,17 @@ def check_maturity_support(maturity):
         return infer_supported_diseases(leaf, MATURITY)
 
 def score_diseases(cnn_results, ontology_support, symptom_matches=None, maturity_support=None,
-                    w_cnn=0.5, w_environment=0.2, w_symptom=0.15, w_maturity=0.15):
+                    w_cnn=0.5, w_environment=0.2, w_symptom=0.15, w_maturity=0.15,
+                    environmental_matches=None):
     """
     Combines CNN probability, environmental support, symptom overlap, and
     leaf maturity support into a single ranked score per disease.
+
+    environmental_matches (from check_environmental_match) gives partial environmental
+    credit: the weight is multiplied by the share of the rule's conditions that hold.
+    Without it, environmental support counts 1.0 only when the whole rule fires.
+    "environmental_support" in the result always means the whole rule fired, so the
+    decision levels are unaffected by partial credit.
     """
     if symptom_matches is None:
         symptom_matches = {}
@@ -235,7 +318,13 @@ def score_diseases(cnn_results, ontology_support, symptom_matches=None, maturity
             continue
 
         disease_class = disease + "_Disease"
-        env_score = 1.0 if disease_class in ontology_support else 0.0
+        rule_fired = disease_class in ontology_support
+        if rule_fired:
+            env_score = 1.0
+        elif environmental_matches is not None:
+            env_score = environmental_matches.get(disease_class, 0.0)
+        else:
+            env_score = 0.0
         symptom_score = symptom_matches.get(disease, 0.0)  # expects 0.0-1.0
         maturity_score = 1.0 if disease_class in maturity_support else 0.0
 
@@ -245,52 +334,35 @@ def score_diseases(cnn_results, ontology_support, symptom_matches=None, maturity
         scores[disease] = {
             "final_score": final_score,
             "cnn_confidence": cnn_prob,
-            "environmental_support": env_score == 1.0,
+            "environmental_support": rule_fired,
+            "environmental_score": env_score,
             "symptom_score": symptom_score,
             "maturity_support": maturity_score == 1.0,
         }
 
     return dict(sorted(scores.items(), key=lambda x: -x[1]["final_score"]))
 
-# Minimum evidence for each diagnosis level, checked in order; anything that meets
-# neither is "uncertain". CNN confidence must be strictly above its minimum, the others
-# at least their minimum. Environmental and maturity support count as 1.0 when their
-# SWRL rule fired and 0.0 otherwise.
+# Minimum final (fused) score for each diagnosis level, checked in order; anything below
+# the last one is "uncertain":
+#   final score >= 80%        -> confirmed
+#   60% <= final score < 80%  -> possible
+#   final score < 60%         -> uncertain
 DECISION_LEVELS = [
-    ("confirmed", {"cnn_confidence": 0.85, "symptom_score": 0.85,
-                   "environmental_support": 0.5, "maturity_support": 0.5}),
-    ("possible", {"cnn_confidence": 0.70, "symptom_score": 0.50,
-                  "environmental_support": 0.0, "maturity_support": 0.5}),
+    ("confirmed", 0.80),
+    ("possible", 0.60),
 ]
-
-def unmet_requirements(info, minimums):
-    """Readable descriptions of the minimums that a disease's evidence does not meet."""
-    unmet = []
-    for key, minimum in minimums.items():
-        value = float(info[key])
-        if key == "cnn_confidence":
-            if value <= minimum:
-                unmet.append(f"CNN confidence {value:.1%} (needs above {minimum:.0%})")
-        elif value < minimum:
-            if key == "symptom_score":
-                unmet.append(f"symptom match {value:.0%} (needs at least {minimum:.0%})")
-            elif key == "environmental_support":
-                unmet.append("current weather does not support it")
-            else:
-                unmet.append("leaf maturity does not match")
-    return unmet
 
 def classify_diagnosis(info):
     """
-    ("confirmed" | "possible" | "uncertain", unmet requirements of the next level up),
-    e.g. ("possible", ["current weather does not support it"]).
+    ("confirmed" | "possible" | "uncertain", why it did not reach the next level up),
+    e.g. ("possible", ["overall score 72.4% (needs at least 80%)"]).
     """
+    score = float(info["final_score"])
     unmet_above = []
-    for level, minimums in DECISION_LEVELS:
-        unmet = unmet_requirements(info, minimums)
-        if not unmet:
+    for level, minimum in DECISION_LEVELS:
+        if score >= minimum:
             return level, unmet_above
-        unmet_above = unmet
+        unmet_above = [f"overall score {score:.1%} (needs at least {minimum:.0%})"]
     return "uncertain", unmet_above
 
 # ---------- Run everything and print final result ----------
@@ -298,8 +370,14 @@ if __name__ == "__main__":
     image_path = "test_leaf.jpg"
 
     lat, lon, location_name = select_plantation()
-    humidity, temperature, sunshine_hours = get_weather(lat, lon)
+    entered = input("Date the photo was taken (YYYY-MM-DD, Enter for today): ").strip()
+    photo_date = date.fromisoformat(entered) if entered else date.today()
+    start, end = weather_period(photo_date)
+    humidity, temperature, sunshine_hours = get_weather(lat, lon, photo_date)
+    print(f"Weather averaged over {start} to {end}.")
     print(f"\nUsing weather for {location_name}: humidity={humidity}%, temp={temperature}°C\n")
+    month = photo_date.month
+    print(f"Month (from photo date): {month_name(month)}\n")
 
 
     print("\nAvailable symptoms:")
@@ -325,22 +403,31 @@ if __name__ == "__main__":
 
     cnn_results = predict_disease(image_path)
 
-    # A leaf the CNN judges healthy skips the ontology checks and gets no disease or treatment.
-    if is_healthy_prediction(cnn_results):
+    # A leaf the CNN judges healthy, with no reported symptoms, skips the ontology checks
+    # and gets no disease or treatment.
+    if is_healthy_result(cnn_results, user_symptoms):
         print("=== CNN Prediction ===")
         for disease, prob in sorted(cnn_results.items(), key=lambda x: -x[1]):
             print(f"{disease}: {prob:.2%}")
         print()
         print(f"No disease detected (Healthy, {cnn_results['Healthy']:.1%} confidence)")
+        print("\nRecommendation:")
+        for step in TREATMENTS.get("Healthy", ["No treatment is needed."]):
+            print(f"  - {step}")
         raise SystemExit(0)
 
-    ontology_support = check_environmental_support(humidity, temperature, sunshine_hours)
+    ontology_support = check_environmental_support(humidity, temperature, sunshine_hours, month)
     maturity_support = check_maturity_support(maturity)
-    ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support)
+    environmental_matches = check_environmental_match(humidity, temperature, sunshine_hours, month)
+    ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support,
+                            environmental_matches=environmental_matches)
 
     print("=== CNN Prediction ===")
     for disease, prob in sorted(cnn_results.items(), key=lambda x: -x[1]):
         print(f"{disease}: {prob:.2%}")
+    if is_healthy_prediction(cnn_results):
+        print(f"Note: the CNN rated the leaf Healthy ({cnn_results['Healthy']:.1%}), but symptoms "
+              f"were reported, so the diseases are ranked using all the evidence.")
 
     print()
     print("=== Ontology Environmental Support ===")
@@ -353,7 +440,9 @@ if __name__ == "__main__":
     print()
     print("=== Final Ranked Diagnosis ===")
     for disease, info in ranked.items():
-        flag = "supported" if info["environmental_support"] else "no environmental support"
+        met, total = environmental_match_count(disease + "_Disease", environmental_matches)
+        flag = ("environmentally supported" if info["environmental_support"]
+                else f"environment {met}/{total} conditions met")
         maturity_flag = "supported" if info["maturity_support"] else "no maturity support"
         print(f"{disease}: {info['final_score']:.1%} overall "
               f"(CNN: {info['cnn_confidence']:.1%}, {flag}, {maturity_flag})")
@@ -367,7 +456,7 @@ if __name__ == "__main__":
 
     explanation = explain_disease_rule(
         top_disease_class, humidity, temperature, sunshine_hours,
-        maturity=maturity, reported_symptoms=user_symptoms
+        maturity=maturity, reported_symptoms=user_symptoms, month=month
     )
     print(explanation)
     print()
@@ -376,9 +465,6 @@ if __name__ == "__main__":
 
     if level == "confirmed":
         print(f"=== Diagnosis Confirmed: {top_disease} ===")
-        print("Recommended treatment:")
-        for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-            print(f"  - {step}")
 
     elif level == "possible":
         print(f"NOTE: Possible {top_disease} ({top_info['cnn_confidence']:.1%} CNN confidence, "
@@ -386,9 +472,15 @@ if __name__ == "__main__":
               f"{'; '.join(unmet)}.")
         if not top_info["environmental_support"]:
             print(f"Note: {symptom_lag_note(top_disease)}")
-        print("Treatment guidance withheld pending expert confirmation.")
 
     else:
         print(f"Diagnosis uncertain (top candidate: {top_disease}). Not enough evidence even for "
-              f"a possible diagnosis: {'; '.join(unmet)}. Treatment guidance withheld — "
-              f"recommend professional inspection.")
+              f"a possible diagnosis: {'; '.join(unmet)}. Professional inspection is recommended.")
+
+    # Treatment for the best-ranked result, whatever its confidence level.
+    print(f"\nRecommended treatment for {top_disease}:")
+    if level != "confirmed":
+        print(f"  (Based on the most likely result: {level}, {top_info['final_score']:.1%} overall. "
+              f"Verify the diagnosis before applying chemical treatments.)")
+    for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
+        print(f"  - {step}")
