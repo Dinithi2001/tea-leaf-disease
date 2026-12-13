@@ -1,0 +1,20 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[a4paper,left=30mm,right=25mm,top=25mm,bottom=25mm]{geometry}
+\linespread{1.22}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.65em}
+\begin{document}
+\setcounter{section}{3}
+\setcounter{subsection}{8}
+\setcounter{page}{12}
+
+\subsection{Evaluation Design}
+
+The evaluation assessed the image classifier, the ontology, and the combined diagnostic system. The MobileNetV2 classifier was evaluated on a held-out image set using accuracy, precision, recall, and macro-F1. The ontology was checked for logical consistency and assessed against its competency questions.
+
+A separate image set was used to compare the CNN-only baseline with the hybrid system. The first hybrid configuration combined the image probabilities with weather, season, and leaf maturity. A second configuration added symptoms assigned from the reference disease labels to illustrate the potential contribution of symptom evidence.
+
+\subsection{Chapter Summary}
+
+This chapter described how the tea leaf image dataset was prepared, how the MobileNetV2 classifier was trained, and how expert knowledge was represented in an OWL ontology. It explained how TeaGuard evaluates weather, season, leaf maturity, and reported symptoms through SPARQL queries and combines this evidence with CNN probabilities. The chapter also outlined the procedures used to evaluate the classifier, verify the ontology, and compare the image-only and hybrid approaches.
+\end{document}

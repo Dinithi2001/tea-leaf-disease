@@ -1,0 +1,398 @@
+{
+  "n_images": 462,
+  "labels": [
+    "BlisterBlight",
+    "Cercosporella",
+    "GreyBlight",
+    "Healthy",
+    "RedRust"
+  ],
+  "cnn_only": {
+    "accuracy": 0.8441558441558441,
+    "macro_f1": 0.8377913757202938,
+    "per_class": {
+      "BlisterBlight": {
+        "precision": 0.8888888888888888,
+        "recall": 0.88,
+        "f1": 0.8844221105527638,
+        "support": 100
+      },
+      "Cercosporella": {
+        "precision": 0.7424242424242424,
+        "recall": 0.98,
+        "f1": 0.8448275862068965,
+        "support": 100
+      },
+      "GreyBlight": {
+        "precision": 0.8070175438596491,
+        "recall": 0.7419354838709677,
+        "f1": 0.7731092436974789,
+        "support": 62
+      },
+      "Healthy": {
+        "precision": 0.9148936170212766,
+        "recall": 0.86,
+        "f1": 0.8865979381443299,
+        "support": 100
+      },
+      "RedRust": {
+        "precision": 0.9,
+        "recall": 0.72,
+        "f1": 0.7999999999999999,
+        "support": 100
+      }
+    },
+    "confusion_matrix": {
+      "BlisterBlight": {
+        "BlisterBlight": 88,
+        "Cercosporella": 6,
+        "GreyBlight": 0,
+        "Healthy": 6,
+        "RedRust": 0
+      },
+      "Cercosporella": {
+        "BlisterBlight": 0,
+        "Cercosporella": 98,
+        "GreyBlight": 2,
+        "Healthy": 0,
+        "RedRust": 0
+      },
+      "GreyBlight": {
+        "BlisterBlight": 1,
+        "Cercosporella": 6,
+        "GreyBlight": 46,
+        "Healthy": 2,
+        "RedRust": 7
+      },
+      "Healthy": {
+        "BlisterBlight": 9,
+        "Cercosporella": 3,
+        "GreyBlight": 1,
+        "Healthy": 86,
+        "RedRust": 1
+      },
+      "RedRust": {
+        "BlisterBlight": 1,
+        "Cercosporella": 19,
+        "GreyBlight": 8,
+        "Healthy": 0,
+        "RedRust": 72
+      }
+    }
+  },
+  "full_system": {
+    "accuracy": 0.8701298701298701,
+    "macro_f1": 0.8657643786881986,
+    "per_class": {
+      "BlisterBlight": {
+        "precision": 0.9207920792079208,
+        "recall": 0.93,
+        "f1": 0.9253731343283582,
+        "support": 100
+      },
+      "Cercosporella": {
+        "precision": 0.8571428571428571,
+        "recall": 0.9,
+        "f1": 0.8780487804878048,
+        "support": 100
+      },
+      "GreyBlight": {
+        "precision": 0.8571428571428571,
+        "recall": 0.7741935483870968,
+        "f1": 0.8135593220338982,
+        "support": 62
+      },
+      "Healthy": {
+        "precision": 0.9148936170212766,
+        "recall": 0.86,
+        "f1": 0.8865979381443299,
+        "support": 100
+      },
+      "RedRust": {
+        "precision": 0.8018867924528302,
+        "recall": 0.85,
+        "f1": 0.8252427184466019,
+        "support": 100
+      }
+    },
+    "confusion_matrix": {
+      "BlisterBlight": {
+        "BlisterBlight": 93,
+        "Cercosporella": 1,
+        "GreyBlight": 0,
+        "Healthy": 6,
+        "RedRust": 0
+      },
+      "Cercosporella": {
+        "BlisterBlight": 0,
+        "Cercosporella": 90,
+        "GreyBlight": 3,
+        "Healthy": 0,
+        "RedRust": 7
+      },
+      "GreyBlight": {
+        "BlisterBlight": 1,
+        "Cercosporella": 1,
+        "GreyBlight": 48,
+        "Healthy": 2,
+        "RedRust": 10
+      },
+      "Healthy": {
+        "BlisterBlight": 7,
+        "Cercosporella": 2,
+        "GreyBlight": 1,
+        "Healthy": 86,
+        "RedRust": 4
+      },
+      "RedRust": {
+        "BlisterBlight": 0,
+        "Cercosporella": 11,
+        "GreyBlight": 4,
+        "Healthy": 0,
+        "RedRust": 85
+      }
+    }
+  },
+  "no_environment": {
+    "accuracy": 0.854978354978355,
+    "macro_f1": 0.846741161365187,
+    "per_class": {
+      "BlisterBlight": {
+        "precision": 0.9117647058823529,
+        "recall": 0.93,
+        "f1": 0.9207920792079208,
+        "support": 100
+      },
+      "Cercosporella": {
+        "precision": 0.765625,
+        "recall": 0.98,
+        "f1": 0.8596491228070174,
+        "support": 100
+      },
+      "GreyBlight": {
+        "precision": 0.7931034482758621,
+        "recall": 0.7419354838709677,
+        "f1": 0.7666666666666667,
+        "support": 62
+      },
+      "Healthy": {
+        "precision": 0.9148936170212766,
+        "recall": 0.86,
+        "f1": 0.8865979381443299,
+        "support": 100
+      },
+      "RedRust": {
+        "precision": 0.9,
+        "recall": 0.72,
+        "f1": 0.7999999999999999,
+        "support": 100
+      }
+    },
+    "confusion_matrix": {
+      "BlisterBlight": {
+        "BlisterBlight": 93,
+        "Cercosporella": 1,
+        "GreyBlight": 0,
+        "Healthy": 6,
+        "RedRust": 0
+      },
+      "Cercosporella": {
+        "BlisterBlight": 0,
+        "Cercosporella": 98,
+        "GreyBlight": 2,
+        "Healthy": 0,
+        "RedRust": 0
+      },
+      "GreyBlight": {
+        "BlisterBlight": 1,
+        "Cercosporella": 6,
+        "GreyBlight": 46,
+        "Healthy": 2,
+        "RedRust": 7
+      },
+      "Healthy": {
+        "BlisterBlight": 8,
+        "Cercosporella": 4,
+        "GreyBlight": 1,
+        "Healthy": 86,
+        "RedRust": 1
+      },
+      "RedRust": {
+        "BlisterBlight": 0,
+        "Cercosporella": 19,
+        "GreyBlight": 9,
+        "Healthy": 0,
+        "RedRust": 72
+      }
+    }
+  },
+  "no_symptoms": {
+    "accuracy": 0.8701298701298701,
+    "macro_f1": 0.8657643786881986,
+    "per_class": {
+      "BlisterBlight": {
+        "precision": 0.9207920792079208,
+        "recall": 0.93,
+        "f1": 0.9253731343283582,
+        "support": 100
+      },
+      "Cercosporella": {
+        "precision": 0.8571428571428571,
+        "recall": 0.9,
+        "f1": 0.8780487804878048,
+        "support": 100
+      },
+      "GreyBlight": {
+        "precision": 0.8571428571428571,
+        "recall": 0.7741935483870968,
+        "f1": 0.8135593220338982,
+        "support": 62
+      },
+      "Healthy": {
+        "precision": 0.9148936170212766,
+        "recall": 0.86,
+        "f1": 0.8865979381443299,
+        "support": 100
+      },
+      "RedRust": {
+        "precision": 0.8018867924528302,
+        "recall": 0.85,
+        "f1": 0.8252427184466019,
+        "support": 100
+      }
+    },
+    "confusion_matrix": {
+      "BlisterBlight": {
+        "BlisterBlight": 93,
+        "Cercosporella": 1,
+        "GreyBlight": 0,
+        "Healthy": 6,
+        "RedRust": 0
+      },
+      "Cercosporella": {
+        "BlisterBlight": 0,
+        "Cercosporella": 90,
+        "GreyBlight": 3,
+        "Healthy": 0,
+        "RedRust": 7
+      },
+      "GreyBlight": {
+        "BlisterBlight": 1,
+        "Cercosporella": 1,
+        "GreyBlight": 48,
+        "Healthy": 2,
+        "RedRust": 10
+      },
+      "Healthy": {
+        "BlisterBlight": 7,
+        "Cercosporella": 2,
+        "GreyBlight": 1,
+        "Healthy": 86,
+        "RedRust": 4
+      },
+      "RedRust": {
+        "BlisterBlight": 0,
+        "Cercosporella": 11,
+        "GreyBlight": 4,
+        "Healthy": 0,
+        "RedRust": 85
+      }
+    }
+  },
+  "no_maturity": {
+    "accuracy": 0.8636363636363636,
+    "macro_f1": 0.8585655856695315,
+    "per_class": {
+      "BlisterBlight": {
+        "precision": 0.8679245283018868,
+        "recall": 0.92,
+        "f1": 0.8932038834951457,
+        "support": 100
+      },
+      "Cercosporella": {
+        "precision": 0.8490566037735849,
+        "recall": 0.9,
+        "f1": 0.8737864077669903,
+        "support": 100
+      },
+      "GreyBlight": {
+        "precision": 0.8545454545454545,
+        "recall": 0.7580645161290323,
+        "f1": 0.8034188034188033,
+        "support": 62
+      },
+      "Healthy": {
+        "precision": 0.9148936170212766,
+        "recall": 0.86,
+        "f1": 0.8865979381443299,
+        "support": 100
+      },
+      "RedRust": {
+        "precision": 0.8316831683168316,
+        "recall": 0.84,
+        "f1": 0.835820895522388,
+        "support": 100
+      }
+    },
+    "confusion_matrix": {
+      "BlisterBlight": {
+        "BlisterBlight": 92,
+        "Cercosporella": 2,
+        "GreyBlight": 0,
+        "Healthy": 6,
+        "RedRust": 0
+      },
+      "Cercosporella": {
+        "BlisterBlight": 0,
+        "Cercosporella": 90,
+        "GreyBlight": 3,
+        "Healthy": 0,
+        "RedRust": 7
+      },
+      "GreyBlight": {
+        "BlisterBlight": 3,
+        "Cercosporella": 1,
+        "GreyBlight": 47,
+        "Healthy": 2,
+        "RedRust": 9
+      },
+      "Healthy": {
+        "BlisterBlight": 10,
+        "Cercosporella": 2,
+        "GreyBlight": 1,
+        "Healthy": 86,
+        "RedRust": 1
+      },
+      "RedRust": {
+        "BlisterBlight": 1,
+        "Cercosporella": 11,
+        "GreyBlight": 4,
+        "Healthy": 0,
+        "RedRust": 84
+      }
+    }
+  },
+  "decision_levels": {
+    "possible": {
+      "count": 193,
+      "accuracy": 0.9844559585492227
+    },
+    "uncertain": {
+      "count": 158,
+      "accuracy": 0.7025316455696202
+    },
+    "healthy": {
+      "count": 94,
+      "accuracy": 0.9148936170212766
+    },
+    "confirmed": {
+      "count": 17,
+      "accuracy": 0.8823529411764706
+    }
+  },
+  "fusion_changes": {
+    "changed": 35,
+    "fixed_cnn_error": 20,
+    "broke_correct_cnn": 8
+  }
+}
