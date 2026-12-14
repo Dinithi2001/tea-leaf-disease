@@ -6,12 +6,14 @@ import base64
 
 from integration import (
     predict_disease, check_environmental_support, check_maturity_support,
+    check_environmental_match, environmental_match_count,
     score_diseases, classify_diagnosis, explain_disease_rule, readable, symptom_lag_note,
-    is_healthy_prediction,
+    is_healthy_prediction, is_healthy_result, month_name,
     TREATMENTS, MATURITY_STAGES
 )
 from locations import TEA_PLANTATIONS
-from weather import get_weather
+from datetime import date
+from weather import get_weather, weather_period, AVERAGE_DAYS
 from symptoms import score_symptoms, ALL_SYMPTOMS, SYMPTOM_INFO, symptom_label
 
 
@@ -391,6 +393,11 @@ with st.sidebar:
     uploaded_file = st.file_uploader("Upload a tea leaf photo", type=["jpg", "jpeg", "png"])
     if uploaded_file is not None:
         st.image(uploaded_file, caption="Preview", width="stretch")
+    photo_date = st.date_input(
+        "Date the photo was taken", value=date.today(), max_value=date.today(),
+        min_value=date(1950, 1, 1),
+        help=f"Weather is averaged over the {AVERAGE_DAYS} days before this date.",
+    )
 
     st.subheader("2. Plantation location")
     location_name = st.selectbox("Location", list(p["name"] for p in TEA_PLANTATIONS.values()))
@@ -450,33 +457,51 @@ if run_button:
         image_path = tmp.name
 
     progress = st.progress(0, text="Starting diagnosis...")
-    progress.progress(20, text="Fetching live weather...")
-    humidity, temperature, sunshine_hours = get_weather(selected_site["lat"], selected_site["lon"])
+    month = photo_date.month
+    progress.progress(20, text=f"Fetching {AVERAGE_DAYS} days of weather before {photo_date}...")
+    try:
+        humidity, temperature, sunshine_hours = get_weather(
+            selected_site["lat"], selected_site["lon"], photo_date)
+    except Exception as e:
+        progress.empty()
+        os.unlink(image_path)
+        st.error(f"⚠️ Could not fetch weather data ({e}). Please check your internet "
+                 f"connection and try again.")
+        st.stop()
 
     progress.progress(50, text="Running CNN image analysis...")
     cnn_results = predict_disease(image_path)
-    healthy = is_healthy_prediction(cnn_results)
-
-    # A leaf the CNN judges healthy skips the ontology checks entirely.
+    # A leaf is reported healthy only when the CNN's top class is Healthy AND no symptoms
+    # were ticked; then the ontology checks are skipped. Reported symptoms always lead to
+    # the full diagnosis, even when the CNN rated the leaf Healthy.
+    healthy = is_healthy_result(cnn_results, user_symptoms)
+    cnn_said_healthy = is_healthy_prediction(cnn_results)
     if not healthy:
         progress.progress(75, text="Checking environmental conditions against domain knowledge...")
-        ontology_support = check_environmental_support(humidity, temperature, sunshine_hours)
+        ontology_support = check_environmental_support(humidity, temperature, sunshine_hours, month)
         maturity_support = check_maturity_support(maturity)
         symptom_matches = score_symptoms(user_symptoms)
-        ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support)
+        environmental_matches = check_environmental_match(humidity, temperature, sunshine_hours, month)
+        ranked = score_diseases(cnn_results, ontology_support, symptom_matches, maturity_support,
+                                environmental_matches=environmental_matches)
 
     progress.progress(100, text="Done!")
     progress.empty()
     os.unlink(image_path)
 
     st.subheader("📊 Diagnosis snapshot")
-    c1, c2, c3, c4, c5 = st.columns(5)
+    c1, c2, c3 = st.columns(3)
     c1.metric("Location", location_name, height="stretch")
-    c2.metric("Humidity", f"{humidity}%", height="stretch")
-    c3.metric("Temperature", f"{temperature}°C", height="stretch")
-    c4.metric("Sunshine (est.)", f"{sunshine_hours} h", height="stretch",
-              help="Estimated from current cloud cover: under 30% cloud = 8 h, otherwise 2 h.")
-    c5.metric("Leaf maturity", readable(maturity).capitalize(), height="stretch")
+    c2.metric("Month", month_name(month), height="stretch",
+              help="Month of the photo date, checked against the monsoon season in the ontology.")
+    c3.metric("Leaf maturity", readable(maturity).capitalize(), height="stretch")
+    c4, c5, c6 = st.columns(3)
+    c4.metric("Humidity (avg)", f"{humidity:g}%", height="stretch")
+    c5.metric("Temperature (avg)", f"{temperature:g}°C", height="stretch")
+    c6.metric("Sunshine (avg)", f"{sunshine_hours:g} h/day", height="stretch")
+    start, end = weather_period(photo_date)
+    st.caption(f"Weather is the average of the {AVERAGE_DAYS} days before the photo date "
+               f"({start:%d %b %Y} – {end:%d %b %Y}).")
 
     st.divider()
 
@@ -500,11 +525,20 @@ if run_button:
         st.subheader("📝 Result")
         st.success(f"**No disease detected** (Healthy, {cnn_results['Healthy']:.1%} confidence)",
                    icon="🍃")
+        with st.container(border=True):
+            st.markdown("**Recommendation**")
+            for step in TREATMENTS.get("Healthy", ["No treatment is needed."]):
+                st.write(f"- {step}")
         st.stop()
 
     top_disease = next(iter(ranked))
     top_info = ranked[top_disease]
     top_disease_class = top_disease + "_Disease"
+
+    if cnn_said_healthy:
+        st.info(f"The image model rated this leaf Healthy ({cnn_results['Healthy']:.1%}), but "
+                f"symptoms were reported, so the diseases are ranked using all the evidence.",
+                icon="🩺")
 
     st.subheader("🏆 Final ranked diagnosis")
     with st.container(border=True):
@@ -513,8 +547,11 @@ if run_button:
             icon = "✅" if info["environmental_support"] else "⚠️"
             maturity_icon = "✅" if info["maturity_support"] else "⚠️"
             label = f"{'⭐ ' if is_top else ''}**{disease}** — {info['final_score']:.1%} overall"
+            met, total = environmental_match_count(disease + "_Disease", environmental_matches)
+            env_text = ("environmentally supported" if info["environmental_support"]
+                        else f"environment {met}/{total} conditions met")
             st.write(f"{label}  \n{icon} CNN {info['cnn_confidence']:.1%} · "
-                     f"{'environmentally supported' if info['environmental_support'] else 'no environmental support'} · "
+                     f"{env_text} · "
                      f"symptom match {info['symptom_score']:.0%} · "
                      f"{maturity_icon} {'maturity supported' if info['maturity_support'] else 'no maturity support'}")
 
@@ -523,7 +560,7 @@ if run_button:
     st.subheader("🔎 Why this diagnosis?")
     explanation = explain_disease_rule(
         top_disease_class, humidity, temperature, sunshine_hours,
-        maturity=maturity, reported_symptoms=user_symptoms
+        maturity=maturity, reported_symptoms=user_symptoms, month=month
     )
     with st.container(border=True):
         render_explanation(explanation)
@@ -538,10 +575,6 @@ if run_button:
 
     if level == "confirmed":
         st.success(f"**Diagnosis confirmed: {top_disease}**", icon="✅")
-        with st.container(border=True):
-            st.markdown("**Recommended treatment**")
-            for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
-                st.write(f"- {step}")
 
     elif level == "possible":
         st.warning(
@@ -552,15 +585,22 @@ if run_button:
         )
         if not top_info["environmental_support"]:
             st.info(f"Weather is only one line of evidence — {symptom_lag_note(top_disease)}", icon="💡")
-        st.caption("Treatment guidance withheld pending expert confirmation.")
 
     else:
         st.warning(
             f"**Diagnosis uncertain** (top candidate: {top_disease}). Not enough evidence even "
-            f"for a possible diagnosis: {'; '.join(unmet)}. Treatment guidance withheld — "
-            f"recommend professional inspection.",
+            f"for a possible diagnosis: {'; '.join(unmet)}. Professional inspection is recommended.",
             icon="❓",
         )
+
+    # Treatment for the best-ranked result, whatever its confidence level.
+    with st.container(border=True):
+        st.markdown(f"**Recommended treatment for {top_disease}**")
+        if level != "confirmed":
+            st.caption(f"Based on the most likely result ({level}, {top_info['final_score']:.1%} "
+                       f"overall). Verify the diagnosis before applying chemical treatments.")
+        for step in TREATMENTS.get(top_disease, ["No treatment data available."]):
+            st.write(f"- {step}")
 
 else:
     st.markdown("""

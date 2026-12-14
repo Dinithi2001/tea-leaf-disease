@@ -1,0 +1,21 @@
+digraph TeaGuard {
+  graph [bgcolor="transparent", pad="0.12", nodesep="0.34", ranksep="0.32", dpi=220]
+  node [shape=box, style="rounded,filled", fontname="Times New Roman", fontsize=13, color="#557061", fillcolor="#f4f7f5", margin="0.16,0.08", penwidth=1.1]
+  edge [color="#506158", arrowsize=0.65, fontsize=10, fontname="Times New Roman"]
+  photo [label="Uploaded leaf photograph"]
+  context [label="Capture date, site, maturity\nand reported symptoms"]
+  cnn [label="MobileNetV2\nFive image probabilities"]
+  weather [label="Open-Meteo weather and OWL rules\nSPARQL evidence checks"]
+  healthy [label="Healthy result\nContextual scoring bypassed"]
+  fusion [label="Weighted scores for four diseases\nImage, environment, symptoms and maturity", fillcolor="#e3ede6"]
+  result [label="Ranked candidates, evidence level,\nexplanation and management guidance"]
+  {rank=same; photo; context}
+  {rank=same; cnn; weather}
+  {rank=same; healthy; fusion}
+  photo -> cnn
+  context -> weather
+  cnn -> healthy [label="Healthy strictly highest"]
+  cnn -> fusion [label="Disease branch"]
+  weather -> fusion
+  fusion -> result
+}
